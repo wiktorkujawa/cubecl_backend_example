@@ -1,0 +1,20 @@
+[package]
+name = "compute"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Compute backend: shared GPU operations with a CubeCL implementation."
+
+[features]
+default = []
+cpu = ["cubecl/cpu"]
+cuda = ["cubecl/cuda"]
+hip = ["cubecl/hip"]
+wgpu = ["cubecl/wgpu"]
+metal = ["cubecl/metal"]
+
+[dependencies]
+cubecl = { version = "0.11.4", default-features = true }
+
+[dev-dependencies]
+cubecl = { version = "0.11.4", features = ["cpu", "wgpu"] }
