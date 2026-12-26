@@ -1,12 +1,12 @@
 mod grid;
 pub(crate) mod kernel;
 
-use std::time::Instant;
-
 use cubecl::prelude::*;
 use cubecl::server::Handle;
+use web_time::Instant;
 
 use crate::ops::launch::cube_layout;
+use crate::ops::read::read_f32s;
 use crate::{ComputeError, DeviceLimits};
 use kernel::heat_step;
 
@@ -18,7 +18,7 @@ pub struct HeatResult {
     pub elapsed_ms: f64,
 }
 
-pub(crate) fn run(
+pub(crate) async fn run(
     client: &Client,
     limits: &DeviceLimits,
     input: &[f32],
@@ -62,10 +62,7 @@ pub(crate) fn run(
         std::mem::swap(&mut src, &mut dst);
     }
 
-    let bytes = client
-        .read_one(src)
-        .map_err(|err| ComputeError::ReadFailed(err.to_string()))?;
-    let cells = f32::from_bytes(&bytes).to_vec();
+    let cells = read_f32s(client, src).await?;
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     Ok(HeatResult { cells, elapsed_ms })
