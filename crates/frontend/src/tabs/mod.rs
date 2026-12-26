@@ -2,7 +2,12 @@ pub mod calculate_average;
 pub mod heat_simulation;
 pub mod mandelbrot;
 
-use compute::{open_device, ComputeOps, DeviceDescriptor};
+#[cfg(target_arch = "wasm32")]
+use std::sync::Arc;
+
+use compute::{ComputeOps, DeviceDescriptor};
+#[cfg(not(target_arch = "wasm32"))]
+use compute::open_device;
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
 
 pub const GRID_SIZES: [usize; 7] = [64, 128, 256, 512, 1024, 2048, 4096];
@@ -19,10 +24,13 @@ pub enum Tab {
 
 pub struct TabContext<'a> {
     pub backend: Option<&'a dyn ComputeOps>,
+    #[cfg(target_arch = "wasm32")]
+    pub backend_arc: Option<Arc<dyn ComputeOps>>,
     pub devices: &'a [DeviceDescriptor],
     pub selected_id: Option<&'a str>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl TabContext<'_> {
     pub fn cpu_device_id(&self) -> Option<String> {
         self.devices
@@ -74,6 +82,7 @@ pub fn show_heatmap(ui: &mut egui::Ui, texture: &Option<TextureHandle>) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn compare_with_cpu<T>(
     ctx: &TabContext<'_>,
     selected_ms: f64,
@@ -99,6 +108,14 @@ pub fn compare_with_cpu<T>(
         }
         Err(err) => format!("  |  CPU failed: {err}"),
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub type JobSlot<T> = std::rc::Rc<std::cell::RefCell<Option<T>>>;
+
+#[cfg(target_arch = "wasm32")]
+pub fn new_job_slot<T>() -> JobSlot<T> {
+    std::rc::Rc::new(std::cell::RefCell::new(None))
 }
 
 fn heat_color(value: f32) -> Color32 {

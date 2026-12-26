@@ -1,7 +1,9 @@
 use cubecl::prelude::*;
 use cubecl::{Device, RuntimeId};
 
-use crate::ops::{calculate_average, mandelbrot, simulate_heat, HeatResult, MandelbrotResult};
+use crate::ops::{
+    calculate_average, mandelbrot, simulate_heat, ComputeFuture, HeatResult, MandelbrotResult,
+};
 use crate::{ComputeError, ComputeOps, DeviceDescriptor, DeviceLimits};
 
 const RUNTIME_CATALOG: [(RuntimeId, &str); 5] = [
@@ -102,7 +104,7 @@ impl ComputeOps for CubeClBackend {
     }
 
     fn calculate_average(&self, input: &[f32]) -> Result<f32, ComputeError> {
-        calculate_average(&self.client, &self.limits, input)
+        wait(self.calculate_average_async(input))
     }
 
     fn simulate_heat(
@@ -112,7 +114,7 @@ impl ComputeOps for CubeClBackend {
         height: usize,
         iterations: u32,
     ) -> Result<HeatResult, ComputeError> {
-        simulate_heat(&self.client, &self.limits, input, width, height, iterations)
+        wait(self.simulate_heat_async(input, width, height, iterations))
     }
 
     fn mandelbrot(
@@ -121,7 +123,51 @@ impl ComputeOps for CubeClBackend {
         height: usize,
         max_iter: u32,
     ) -> Result<MandelbrotResult, ComputeError> {
-        mandelbrot(&self.client, &self.limits, width, height, max_iter)
+        wait(self.mandelbrot_async(width, height, max_iter))
+    }
+
+    fn calculate_average_async<'a>(&'a self, input: &'a [f32]) -> ComputeFuture<'a, f32> {
+        Box::pin(calculate_average(&self.client, &self.limits, input))
+    }
+
+    fn simulate_heat_async<'a>(
+        &'a self,
+        input: &'a [f32],
+        width: usize,
+        height: usize,
+        iterations: u32,
+    ) -> ComputeFuture<'a, HeatResult> {
+        Box::pin(simulate_heat(
+            &self.client,
+            &self.limits,
+            input,
+            width,
+            height,
+            iterations,
+        ))
+    }
+
+    fn mandelbrot_async<'a>(
+        &'a self,
+        width: usize,
+        height: usize,
+        max_iter: u32,
+    ) -> ComputeFuture<'a, MandelbrotResult> {
+        Box::pin(mandelbrot(&self.client, &self.limits, width, height, max_iter))
+    }
+}
+
+fn wait<T>(future: ComputeFuture<'_, T>) -> Result<T, ComputeError> {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        crate::ops::read::wait(future)
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = future;
+        Err(ComputeError::ReadFailed(
+            "browser callers must use the async compute methods".into(),
+        ))
     }
 }
 

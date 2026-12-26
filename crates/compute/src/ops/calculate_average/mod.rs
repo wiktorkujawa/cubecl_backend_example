@@ -3,10 +3,11 @@ mod kernel;
 use cubecl::prelude::*;
 use cubecl::server::Handle;
 
+use crate::ops::read::read_f32;
 use crate::{ComputeError, DeviceLimits};
 use kernel::average_kernel;
 
-pub(crate) fn run(
+pub(crate) async fn run(
     client: &Client,
     limits: &DeviceLimits,
     input: &[f32],
@@ -26,14 +27,7 @@ pub(crate) fn run(
         input.len(),
     );
 
-    let bytes = client
-        .read_one(output_handle)
-        .map_err(|err| ComputeError::ReadFailed(err.to_string()))?;
-    let output = f32::from_bytes(&bytes);
-    output
-        .first()
-        .copied()
-        .ok_or_else(|| ComputeError::ReadFailed("empty output buffer".into()))
+    read_f32(client, output_handle).await
 }
 
 fn launch(client: &Client, _limits: &DeviceLimits, input: Handle, output: Handle, len: usize) {

@@ -6,5 +6,14 @@ license.workspace = true
 description = "egui consumer of the compute library."
 
 [dependencies]
-compute = { path = "../compute", features = ["cuda", "wgpu", "cpu"] }
 eframe = "0.38.1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+compute = { path = "../compute", features = ["cuda", "wgpu", "cpu"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+compute = { path = "../compute", features = ["wgpu"] }
+wasm-bindgen = "=0.2.131"
+wasm-bindgen-futures = "0.4.81"
+web-sys = { version = "0.3", features = ["Document", "HtmlCanvasElement", "Window"] }
+console_error_panic_hook = "0.1"

@@ -1,5 +1,7 @@
 mod tabs;
 
+use std::sync::Arc;
+
 use compute::{list_devices, open_default, open_device, ComputeOps, DeviceDescriptor};
 use eframe::egui::{self};
 
@@ -8,6 +10,7 @@ use tabs::heat_simulation::HeatSimulationTab;
 use tabs::mandelbrot::MandelbrotTab;
 use tabs::{Tab, TabContext};
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> eframe::Result {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 900.0]),
@@ -20,10 +23,41 @@ fn main() -> eframe::Result {
     )
 }
 
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    console_error_panic_hook::set_once();
+    wasm_bindgen_futures::spawn_local(async {
+        if let Err(err) = compute::init().await {
+            web_sys::console::error_1(&format!("compute init failed: {err}").into());
+            return;
+        }
+
+        let window = web_sys::window().expect("window");
+        let document = window.document().expect("document");
+        let canvas = document
+            .get_element_by_id("the_canvas_id")
+            .expect("canvas")
+            .dyn_into::<web_sys::HtmlCanvasElement>()
+            .expect("canvas element");
+
+        eframe::WebRunner::new()
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(|_cc| Ok(Box::new(FrontendApp::new()))),
+            )
+            .await
+            .expect("failed to start the web app");
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
+
 struct FrontendApp {
     devices: Vec<DeviceDescriptor>,
     selected_id: Option<String>,
-    backend: Option<Box<dyn ComputeOps>>,
+    backend: Option<Arc<dyn ComputeOps>>,
     device_status: String,
     tab: Tab,
     average: CalculateAverageTab,
@@ -60,7 +94,7 @@ impl FrontendApp {
         match opened {
             Ok(backend) => {
                 self.device_status = format!("Backend: {}", backend.name());
-                self.backend = Some(backend);
+                self.backend = Some(Arc::from(backend));
             }
             Err(err) => {
                 self.backend = None;
@@ -140,6 +174,8 @@ impl eframe::App for FrontendApp {
 
             let ctx = TabContext {
                 backend: self.backend.as_deref(),
+                #[cfg(target_arch = "wasm32")]
+                backend_arc: self.backend.clone(),
                 devices: &self.devices,
                 selected_id: self.selected_id.as_deref(),
             };

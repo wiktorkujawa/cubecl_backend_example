@@ -4,21 +4,38 @@ This workspace is a small parallel-computing library. The same operation can run
 
 The interesting part is the launch model: how work is split into cubes and units, how device limits constrain that split, and how a kernel is compiled once and then timed.
 
+## Run
+
+Desktop, with CUDA, wgpu and the CPU runtime:
+
+```bash
+cargo run -p frontend
+```
+
+Browser build. The wasm-bindgen CLI must be `0.2.131`, the same version the crate uses. The page needs WebGPU.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.131 --locked
+
+cargo build -p frontend --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir crates/frontend/web/pkg --no-typescript target/wasm32-unknown-unknown/debug/frontend.wasm
+
+cargo run -p web-server
+```
+
+The Axum server reads `crates/frontend/web` and listens on `http://127.0.0.1:8080`. On wasm the compute crate links only wgpu.
+
 ## Layout
 
 ```
 crates/compute     library: devices, limits, kernels, launches
-crates/frontend    optional consumer of the public trait
+crates/frontend    desktop app, and the wasm page under web/
+crates/web-server  Axum server for that page
 scripts/           helper scripts, not part of the Cargo build
 ```
 
-`compute` does not enable a runtime by default. Pick the backends you need:
-
-```bash
-cargo test -p compute --features cuda,wgpu,cpu
-```
-
-Available features: `cuda`, `wgpu`, `cpu`, `hip`, `metal`.
+`compute` does not enable a runtime by default. Available features: `cuda`, `wgpu`, `cpu`, `hip`, `metal`. The desktop binary turns on `cuda`, `wgpu` and `cpu`.
 
 ## Devices
 
@@ -68,6 +85,8 @@ One-thread cubes waste planes. One huge cube leaves compute units idle. The layo
 
 Kernel launch is asynchronous. The host call only queues the work. Timing has to wait until the device finishes, otherwise the clock only measures enqueue time.
 
+On the browser the same wait cannot block the page. Call `init().await` first so wgpu can open WebGPU, then use the async methods on `ComputeOps`. Native callers can keep the blocking methods.
+
 ## Operations
 
 Each operation lives in `crates/compute/src/ops/<name>/`:
@@ -84,12 +103,3 @@ scripts/add_new_method --name="calculate_something"
 ```
 
 The script creates the folder and wires the method into the trait and the CubeCL backend. Replace the placeholder kernel and host code with the real work.
-
-## Tests
-
-```bash
-cargo test -p compute --features cuda,wgpu,cpu
-cargo clippy -p compute --features cuda,wgpu,cpu --all-targets -- -D warnings
-```
-
-Device tests run on every available runtime linked into that build.
