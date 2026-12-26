@@ -121,47 +121,56 @@ impl eframe::App for FrontendApp {
             );
             ui.separator();
 
-            ui.label("Device:");
             let mut newly_selected = None;
-            for device in &self.devices {
-                ui.add_enabled_ui(device.available, |ui| {
-                    let selected = self.selected_id.as_deref() == Some(device.id.as_str());
-                    let text = match &device.hardware_name {
-                        Some(name) => format!("{}  ({name})", device.label),
-                        None => device.label.clone(),
-                    };
-                    if ui.radio(selected, text).clicked() && device.available {
-                        newly_selected = Some(device.id.clone());
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.label("Device:");
+                    for device in &self.devices {
+                        ui.add_enabled_ui(device.available, |ui| {
+                            let selected = self.selected_id.as_deref() == Some(device.id.as_str());
+                            let text = match &device.hardware_name {
+                                Some(name) => format!("{}  ({name})", device.label),
+                                None => device.label.clone(),
+                            };
+                            if ui.radio(selected, text).clicked() && device.available {
+                                newly_selected = Some(device.id.clone());
+                            }
+                        });
                     }
                 });
-            }
+
+                ui.add_space(32.0);
+                ui.vertical(|ui| {
+                    ui.label(&self.device_status);
+                    if let Some(limits) = self.selected_limits() {
+                        ui.label(format!(
+                            "Max cube count: {} x {} x {}",
+                            limits.max_cube_count.0,
+                            limits.max_cube_count.1,
+                            limits.max_cube_count.2
+                        ));
+                        ui.label(format!(
+                            "Max cube dim: {} x {} x {}",
+                            limits.max_cube_dim.0, limits.max_cube_dim.1, limits.max_cube_dim.2
+                        ));
+                        ui.label(format!(
+                            "Max units per cube: {}",
+                            limits.max_units_per_cube
+                        ));
+                        ui.label(format!(
+                            "Shared memory: {} bytes",
+                            limits.max_shared_memory_size
+                        ));
+                        ui.label(format!(
+                            "Plane size: {}, compute units: {}",
+                            limits.plane_size, limits.compute_units
+                        ));
+                    }
+                });
+            });
             if let Some(id) = newly_selected {
                 self.selected_id = Some(id);
                 self.open_selected();
-            }
-
-            ui.label(&self.device_status);
-            if let Some(limits) = self.selected_limits() {
-                ui.label(format!(
-                    "Max cube count: {} x {} x {}",
-                    limits.max_cube_count.0, limits.max_cube_count.1, limits.max_cube_count.2
-                ));
-                ui.label(format!(
-                    "Max cube dim: {} x {} x {}",
-                    limits.max_cube_dim.0, limits.max_cube_dim.1, limits.max_cube_dim.2
-                ));
-                ui.label(format!(
-                    "Max units per cube: {}",
-                    limits.max_units_per_cube
-                ));
-                ui.label(format!(
-                    "Shared memory: {} bytes",
-                    limits.max_shared_memory_size
-                ));
-                ui.label(format!(
-                    "Plane size: {}, compute units: {}",
-                    limits.plane_size, limits.compute_units
-                ));
             }
 
             ui.separator();
