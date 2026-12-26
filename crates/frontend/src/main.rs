@@ -185,8 +185,6 @@ impl eframe::App for FrontendApp {
                 backend: self.backend.as_deref(),
                 #[cfg(target_arch = "wasm32")]
                 backend_arc: self.backend.clone(),
-                devices: &self.devices,
-                selected_id: self.selected_id.as_deref(),
             };
 
             match self.tab {

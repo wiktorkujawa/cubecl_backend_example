@@ -4,10 +4,9 @@ use compute::HeatResult;
 use eframe::egui::{self, TextureHandle};
 
 use super::{
-    ensure_heatmap, grid_picker, show_heatmap, TabContext, DEFAULT_GRID_SIZE, GRID_SIZES,
+    ensure_heatmap, grid_picker, heatmap_controls_ui, heatmap_tab_layout, show_heatmap, TabContext,
+    DEFAULT_GRID_SIZE, GRID_SIZES,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use super::compare_with_cpu;
 
 pub struct HeatSimulationTab {
     grid_size: usize,
@@ -45,50 +44,43 @@ impl HeatSimulationTab {
         #[cfg(target_arch = "wasm32")]
         self.take_pending();
 
-        ui.heading("heat_simulation");
-        ui.label("Cube layout comes from grid size, iterations and device limits.");
+        let layout = heatmap_tab_layout(ui);
+        ui.scope_builder(heatmap_controls_ui(layout.controls), |ui| {
+            ui.set_clip_rect(layout.controls);
+            ui.heading("heat_simulation");
+            ui.label("Cube layout comes from grid size, iterations and device limits.");
 
-        if grid_picker(ui, &GRID_SIZES, &mut self.grid_size) {
-            self.set_grid(hot_center(self.grid_size, self.grid_size));
-        }
-
-        ui.horizontal(|ui| {
-            ui.label("Iterations:");
-            ui.add(egui::DragValue::new(&mut self.iterations).range(1..=10000));
-        });
-
-        ui.horizontal(|ui| {
-            if ui.button("Hot center").clicked() {
+            if grid_picker(ui, &GRID_SIZES, &mut self.grid_size) {
                 self.set_grid(hot_center(self.grid_size, self.grid_size));
             }
-            if ui.button("Hot left wall").clicked() {
-                self.set_grid(hot_left_wall(self.grid_size, self.grid_size));
-            }
-            if ui.button("Random").clicked() {
-                let seed = self.random_seed();
-                self.set_grid(random_grid(self.grid_size, self.grid_size, seed));
-            }
-        });
 
-        ui.horizontal(|ui| {
+            ui.horizontal(|ui| {
+                ui.label("Iterations:");
+                ui.add(egui::DragValue::new(&mut self.iterations).range(1..=10000));
+            });
+
+            ui.horizontal(|ui| {
+                if ui.button("Hot center").clicked() {
+                    self.set_grid(hot_center(self.grid_size, self.grid_size));
+                }
+                if ui.button("Hot left wall").clicked() {
+                    self.set_grid(hot_left_wall(self.grid_size, self.grid_size));
+                }
+                if ui.button("Random").clicked() {
+                    let seed = self.random_seed();
+                    self.set_grid(random_grid(self.grid_size, self.grid_size, seed));
+                }
+            });
+
             if ui
                 .add_enabled(!self.is_busy(), egui::Button::new("Run on selected device"))
                 .clicked()
             {
-                self.run(ui, ctx, false);
+                self.run(ui, ctx);
             }
-            if ui
-                .add_enabled(
-                    !self.is_busy(),
-                    egui::Button::new("Run and compare with CPU"),
-                )
-                .clicked()
-            {
-                self.run(ui, ctx, true);
-            }
-        });
 
-        ui.label(&self.status);
+            ui.label(&self.status);
+        });
         ensure_heatmap(
             ui.ctx(),
             &mut self.heatmap,
@@ -96,7 +88,8 @@ impl HeatSimulationTab {
             &self.cells,
             self.grid_size,
         );
-        show_heatmap(ui, &self.heatmap);
+        show_heatmap(ui, &self.heatmap, layout.heatmap);
+        ui.advance_cursor_after_rect(layout.available);
     }
 
     fn set_grid(&mut self, cells: Vec<f32>) {
@@ -147,7 +140,7 @@ impl HeatSimulationTab {
         }
     }
 
-    fn run(&mut self, ui: &egui::Ui, ctx: &TabContext<'_>, compare_cpu: bool) {
+    fn run(&mut self, ui: &egui::Ui, ctx: &TabContext<'_>) {
         let width = self.grid_size;
         let height = self.grid_size;
         let iterations = self.iterations;
@@ -163,7 +156,9 @@ impl HeatSimulationTab {
 
             match backend.simulate_heat(&input, width, height, iterations) {
                 Ok(result) => {
-                    let mut status = format!(
+                    self.cells = result.cells;
+                    self.heatmap = None;
+                    self.status = format!(
                         "{}  {}x{}  {} iters  {:.2} ms",
                         backend.name(),
                         width,
@@ -171,17 +166,6 @@ impl HeatSimulationTab {
                         iterations,
                         result.elapsed_ms
                     );
-                    if compare_cpu {
-                        status.push_str(&compare_with_cpu(
-                            ctx,
-                            result.elapsed_ms,
-                            |cpu| cpu.simulate_heat(&input, width, height, iterations),
-                            |cpu_result| cpu_result.elapsed_ms,
-                        ));
-                    }
-                    self.cells = result.cells;
-                    self.heatmap = None;
-                    self.status = status;
                 }
                 Err(err) => self.status = err.to_string(),
             }
@@ -189,7 +173,6 @@ impl HeatSimulationTab {
 
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = compare_cpu;
             let Some(backend) = ctx.backend_arc.clone() else {
                 self.status = "No active backend.".to_string();
                 return;

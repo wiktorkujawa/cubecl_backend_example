@@ -5,9 +5,7 @@ pub mod mandelbrot;
 #[cfg(target_arch = "wasm32")]
 use std::sync::Arc;
 
-use compute::{ComputeOps, DeviceDescriptor};
-#[cfg(not(target_arch = "wasm32"))]
-use compute::open_device;
+use compute::ComputeOps;
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
 
 pub const GRID_SIZES: [usize; 7] = [64, 128, 256, 512, 1024, 2048, 4096];
@@ -26,18 +24,6 @@ pub struct TabContext<'a> {
     pub backend: Option<&'a dyn ComputeOps>,
     #[cfg(target_arch = "wasm32")]
     pub backend_arc: Option<Arc<dyn ComputeOps>>,
-    pub devices: &'a [DeviceDescriptor],
-    pub selected_id: Option<&'a str>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl TabContext<'_> {
-    pub fn cpu_device_id(&self) -> Option<String> {
-        self.devices
-            .iter()
-            .find(|device| device.available && device.label == "CPU")
-            .map(|device| device.id.clone())
-    }
 }
 
 pub fn grid_picker(ui: &mut egui::Ui, sizes: &[usize], grid_size: &mut usize) -> bool {
@@ -74,39 +60,50 @@ pub fn ensure_heatmap(
     *texture = Some(ctx.load_texture(texture_name, image, TextureOptions::NEAREST));
 }
 
-pub fn show_heatmap(ui: &mut egui::Ui, texture: &Option<TextureHandle>) {
-    if let Some(texture) = texture {
-        ui.add(
-            egui::Image::new((texture.id(), egui::vec2(420.0, 420.0))).maintain_aspect_ratio(true),
-        );
+pub struct HeatmapTabLayout {
+    pub available: egui::Rect,
+    pub controls: egui::Rect,
+    pub heatmap: egui::Rect,
+}
+
+pub fn heatmap_tab_layout(ui: &egui::Ui) -> HeatmapTabLayout {
+    let clip = ui.clip_rect();
+    let available = ui.available_rect_before_wrap();
+    let top = available.top();
+    let left = available.left().max(clip.left());
+    let right = clip.right();
+    let bottom = clip.bottom();
+    let width = (right - left).max(1.0);
+    let height = (bottom - top).max(1.0);
+    let side = height.min(width * 0.42).max(1.0);
+    let gap = 12.0;
+    let heatmap = egui::Rect::from_min_size(egui::pos2(right - side, top), egui::vec2(side, side));
+    let controls = egui::Rect::from_min_max(
+        egui::pos2(left, top),
+        egui::pos2((heatmap.left() - gap).max(left), bottom),
+    );
+
+    HeatmapTabLayout {
+        available: egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom)),
+        controls,
+        heatmap,
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub fn compare_with_cpu<T>(
-    ctx: &TabContext<'_>,
-    selected_ms: f64,
-    run_cpu: impl FnOnce(&dyn ComputeOps) -> Result<T, compute::ComputeError>,
-    cpu_ms: impl FnOnce(&T) -> f64,
-) -> String {
-    let Some(cpu_id) = ctx.cpu_device_id() else {
-        return String::new();
-    };
-    if ctx.selected_id == Some(cpu_id.as_str()) {
-        return String::new();
-    }
+pub fn heatmap_controls_ui(rect: egui::Rect) -> egui::UiBuilder {
+    egui::UiBuilder::new()
+        .max_rect(rect)
+        .layout(egui::Layout::top_down(egui::Align::Min))
+}
 
-    match open_device(&cpu_id).and_then(|cpu| run_cpu(cpu.as_ref())) {
-        Ok(cpu_result) => {
-            let cpu_elapsed = cpu_ms(&cpu_result);
-            let speedup = if selected_ms > 0.0 {
-                cpu_elapsed / selected_ms
-            } else {
-                0.0
-            };
-            format!("  |  CPU {cpu_elapsed:.2} ms  |  selected is {speedup:.2}x vs CPU")
-        }
-        Err(err) => format!("  |  CPU failed: {err}"),
+pub fn show_heatmap(ui: &egui::Ui, texture: &Option<TextureHandle>, rect: egui::Rect) {
+    if let Some(texture) = texture {
+        ui.painter().image(
+            texture.id(),
+            rect,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
     }
 }
 

@@ -3,11 +3,9 @@ use compute::MandelbrotResult;
 use eframe::egui::{self, TextureHandle};
 
 use super::{
-    ensure_heatmap, grid_picker, show_heatmap, TabContext, DEFAULT_GRID_SIZE,
-    MANDELBROT_GRID_SIZES, MANDELBROT_MAX_ITER,
+    ensure_heatmap, grid_picker, heatmap_controls_ui, heatmap_tab_layout, show_heatmap, TabContext,
+    DEFAULT_GRID_SIZE, MANDELBROT_GRID_SIZES, MANDELBROT_MAX_ITER,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use super::compare_with_cpu;
 
 pub struct MandelbrotTab {
     grid_size: usize,
@@ -41,39 +39,32 @@ impl MandelbrotTab {
         #[cfg(target_arch = "wasm32")]
         self.take_pending();
 
-        ui.heading("mandelbrot");
-        ui.label("Cube layout comes from grid size, iterations and device limits.");
+        let layout = heatmap_tab_layout(ui);
+        ui.scope_builder(heatmap_controls_ui(layout.controls), |ui| {
+            ui.set_clip_rect(layout.controls);
+            ui.heading("mandelbrot");
+            ui.label("Cube layout comes from grid size, iterations and device limits.");
 
-        if grid_picker(ui, &MANDELBROT_GRID_SIZES, &mut self.grid_size) {
-            self.cells = vec![0.0; self.grid_size * self.grid_size];
-            self.heatmap = None;
-            self.status = format!("{}x{} grid ready.", self.grid_size, self.grid_size);
-        }
+            if grid_picker(ui, &MANDELBROT_GRID_SIZES, &mut self.grid_size) {
+                self.cells = vec![0.0; self.grid_size * self.grid_size];
+                self.heatmap = None;
+                self.status = format!("{}x{} grid ready.", self.grid_size, self.grid_size);
+            }
 
-        ui.horizontal(|ui| {
-            ui.label("Max iterations:");
-            ui.add(egui::DragValue::new(&mut self.max_iter).range(1..=MANDELBROT_MAX_ITER));
-        });
+            ui.horizontal(|ui| {
+                ui.label("Max iterations:");
+                ui.add(egui::DragValue::new(&mut self.max_iter).range(1..=MANDELBROT_MAX_ITER));
+            });
 
-        ui.horizontal(|ui| {
             if ui
                 .add_enabled(!self.is_busy(), egui::Button::new("Run on selected device"))
                 .clicked()
             {
-                self.run(ui, ctx, false);
+                self.run(ui, ctx);
             }
-            if ui
-                .add_enabled(
-                    !self.is_busy(),
-                    egui::Button::new("Run and compare with CPU"),
-                )
-                .clicked()
-            {
-                self.run(ui, ctx, true);
-            }
-        });
 
-        ui.label(&self.status);
+            ui.label(&self.status);
+        });
         ensure_heatmap(
             ui.ctx(),
             &mut self.heatmap,
@@ -81,7 +72,8 @@ impl MandelbrotTab {
             &self.cells,
             self.grid_size,
         );
-        show_heatmap(ui, &self.heatmap);
+        show_heatmap(ui, &self.heatmap, layout.heatmap);
+        ui.advance_cursor_after_rect(layout.available);
     }
 
     fn is_busy(&self) -> bool {
@@ -110,7 +102,7 @@ impl MandelbrotTab {
         }
     }
 
-    fn run(&mut self, ui: &egui::Ui, ctx: &TabContext<'_>, compare_cpu: bool) {
+    fn run(&mut self, ui: &egui::Ui, ctx: &TabContext<'_>) {
         let width = self.grid_size;
         let height = self.grid_size;
         let max_iter = self.max_iter;
@@ -125,7 +117,9 @@ impl MandelbrotTab {
 
             match backend.mandelbrot(width, height, max_iter) {
                 Ok(result) => {
-                    let mut status = format!(
+                    self.cells = result.cells;
+                    self.heatmap = None;
+                    self.status = format!(
                         "{}  {}x{}  {} iters  {:.2} ms",
                         backend.name(),
                         width,
@@ -133,17 +127,6 @@ impl MandelbrotTab {
                         max_iter,
                         result.elapsed_ms
                     );
-                    if compare_cpu {
-                        status.push_str(&compare_with_cpu(
-                            ctx,
-                            result.elapsed_ms,
-                            |cpu| cpu.mandelbrot(width, height, max_iter),
-                            |cpu_result| cpu_result.elapsed_ms,
-                        ));
-                    }
-                    self.cells = result.cells;
-                    self.heatmap = None;
-                    self.status = status;
                 }
                 Err(err) => self.status = err.to_string(),
             }
@@ -151,7 +134,6 @@ impl MandelbrotTab {
 
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = compare_cpu;
             let Some(backend) = ctx.backend_arc.clone() else {
                 self.status = "No active backend.".to_string();
                 return;
